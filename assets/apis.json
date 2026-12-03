@@ -1,0 +1,712 @@
+{
+  "info": {
+    "name": "Job Hub API",
+    "description": "# Job Hub API\n\nBackend for the Job Hub app: register, login and user CRUD.\nBuilt with Node.js, Express 5, MongoDB (Mongoose) and JWT.\n\n## Base URL\n`{{baseUrl}}` = `http://localhost:5000` (start it with `npm run dev` inside `backend/`)\n\n## Authentication\nProtected requests send `Authorization: Bearer {{token}}`.\nThis collection sets `{{token}}` and `{{userId}}` automatically after **Register** or **Login**.\n\n## Response format\nEvery response has the same envelope:\n\n```json\n{ \"success\": true, \"message\": \"Login successful\", \"data\": { } }\n```\n\nOn error `success` is `false` and there is no `data`:\n\n```json\n{ \"success\": false, \"message\": \"Invalid email or password\" }\n```\n\n## Register vs Create User\n| | Register | Create User |\n| --- | --- | --- |\n| URL | `POST /api/users/register` | `POST /api/users` |\n| Token | Not needed | Required |\n| Fields | name, email, password, image (optional) | name, email, image (optional) |\n| Returns token | Yes | No |\n| Can log in | Yes | Only after a password is set with PUT |\n\n## Roles\nEvery user has a `role`: `user` (default) or `admin`.\n- A normal user can update/delete only their own account.\n- An admin can update/delete any user.\n\nThe role cannot be set through the API. Make someone admin in mongosh:\n`db.users.updateOne({ email: \"<email>\" }, { $set: { role: \"admin\" } })`\n\n## Common errors\n| Status | Meaning | message |\n| --- | --- | --- |\n| 400 | Missing/invalid field | Field-specific text |\n| 400 | Malformed id | Invalid ID format |\n| 401 | No token | Not authorized, token missing |\n| 401 | Bad/expired token | Not authorized, token invalid or expired |\n| 403 | Another user's account (you are not an admin) | You can only modify your own account |\n| 404 | Not found | User not found / Route not found: /path |\n| 409 | Duplicate email | Email is already registered / Duplicate value already exists |\n| 500 | Server error | Internal server error |\n\n## Run all checks\nOpen the collection, click **Run**, keep the default order and press **Run Job Hub API**.\nRegister creates a fresh test user each time, and the last request (Delete User) removes it again.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000",
+      "description": "Server address"
+    },
+    {
+      "key": "name",
+      "value": "Niraj",
+      "description": "Name used by Register"
+    },
+    {
+      "key": "email",
+      "value": "",
+      "description": "Set automatically by Register (unique per run)"
+    },
+    {
+      "key": "password",
+      "value": "secret123",
+      "description": "Min 6 characters"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "description": "Set automatically by Register/Login"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "description": "Set automatically by Register/Login"
+    },
+    {
+      "key": "createdEmail",
+      "value": "",
+      "description": "Set automatically by Create User"
+    },
+    {
+      "key": "createdUserId",
+      "value": "",
+      "description": "Set automatically by Create User"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "API Status",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/",
+            "description": "Returns 200 when the server is running.\n\n**Auth:** none"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"API is running\",\n  \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.message).to.eql('API is running');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Server status check. No token needed."
+    },
+    {
+      "name": "Auth (Public)",
+      "item": [
+        {
+          "name": "Register",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Unique email so Register never fails with 409",
+                  "pm.collectionVariables.set('email', `user${Date.now()}@test.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data.token).to.be.a('string');",
+                  "  pm.collectionVariables.set('token', body.data.token);",
+                  "  pm.collectionVariables.set('userId', body.data.user.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "{{name}}",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "{{email}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": [],
+                  "disabled": true,
+                  "description": "Optional. Tick this row and choose a JPG/PNG/WEBP/GIF (max 5 MB)."
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/users/register",
+            "description": "Sign-up: creates a user **with a password** and returns a token, so the app can log the user in straight away.\n\nTo add a user without a password (name, email, image) use **Create User** (`POST /api/users`).\n\n**Auth:** none\n\n**Body:** `multipart/form-data` (to send an image) or JSON (without an image).\n\n### Body fields\n| Field | Type | Required | Rules |\n| --- | --- | --- | --- |\n| name | string | Yes | Trimmed |\n| email | string | Yes | Unique, stored in lowercase |\n| password | string | Yes | Min 6 characters, stored hashed |\n| image | file | No | JPG, PNG, WEBP or GIF, max 5 MB. Form field name must be `image` |\n\nThe image is stored on **Cloudinary**. The response returns `image` as a full https URL, e.g. `https://res.cloudinary.com/<cloud>/image/upload/v1733212345/node_first_project/users/abc123.jpg`. It is `null` when no image was sent. Deleting the user also deletes the image from Cloudinary.\n\nThe pre-request script fills `{{email}}` with a unique address so this request works on every run.\n\n### Responses\n| Status | message |\n| --- | --- |\n| 201 | User registered successfully |\n| 400 | Name, email and password are required |\n| 400 | Password must be at least 6 characters |\n| 400 | Only JPG, PNG, WEBP or GIF images are allowed |\n| 400 | Image must be smaller than 5 MB |\n| 400 | Send one image in the form field \"image\" |\n| 400 | Invalid image file (Cloudinary could not read it) |\n| 500 | Image upload is not configured on the server (Cloudinary keys missing in .env) |\n| 502 | Image upload failed, please try again |\n| 409 | Email is already registered |"
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"User registered successfully\",\n  \"data\": {\n    \"user\": {\n      \"id\": \"665f1c2e8b3a4d0012345678\",\n      \"name\": \"Niraj\",\n      \"email\": \"niraj@example.com\",\n      \"role\": \"user\",\n      \"image\": \"https://res.cloudinary.com/demo/image/upload/v1733212345/node_first_project/users/abc123.jpg\",\n      \"createdBy\": null,\n      \"createdAt\": \"2026-11-23T05:30:00.000Z\"\n    },\n    \"token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\"\n  }\n}"
+            },
+            {
+              "name": "400 Missing fields",
+              "status": "Bad Request",
+              "code": 400,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Name, email and password are required\"\n}"
+            },
+            {
+              "name": "400 Not an image",
+              "status": "Bad Request",
+              "code": 400,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Only JPG, PNG, WEBP or GIF images are allowed\"\n}"
+            },
+            {
+              "name": "409 Email exists",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Email is already registered\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data.token).to.be.a('string');",
+                  "  pm.collectionVariables.set('token', body.data.token);",
+                  "  pm.collectionVariables.set('userId', body.data.user.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/users/login",
+            "description": "Checks email and password and returns a fresh token.\n\n**Auth:** none\n\n### Body fields\n| Field | Type | Required |\n| --- | --- | --- |\n| email | string | Yes |\n| password | string | Yes |\n\n### Responses\n| Status | message |\n| --- | --- |\n| 200 | Login successful |\n| 400 | Email and password are required |\n| 401 | Invalid email or password |"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Login successful\",\n  \"data\": {\n    \"user\": {\n      \"id\": \"665f1c2e8b3a4d0012345678\",\n      \"name\": \"Niraj\",\n      \"email\": \"niraj@example.com\",\n      \"role\": \"user\",\n      \"image\": null,\n      \"createdBy\": null,\n      \"createdAt\": \"2026-11-23T05:30:00.000Z\"\n    },\n    \"token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\"\n  }\n}"
+            },
+            {
+              "name": "400 Missing fields",
+              "status": "Bad Request",
+              "code": 400,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Email and password are required\"\n}"
+            },
+            {
+              "name": "401 Wrong credentials",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Invalid email or password\"\n}"
+            }
+          ]
+        }
+      ],
+      "description": "Create an account or log in. No token needed. Both return a JWT token, which this collection saves into `{{token}}`."
+    },
+    {
+      "name": "Users (Protected)",
+      "description": "All requests need `Authorization: Bearer {{token}}` (set on the collection, so nothing to add per request).\n\nWithout a token every request here returns **401** `Not authorized, token missing`.",
+      "item": [
+        {
+          "name": "Create User",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('createdEmail', `created${Date.now()}@test.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data).to.not.have.property('token');",
+                  "  pm.expect(body.data.createdBy).to.eql(pm.collectionVariables.get('userId'));",
+                  "  pm.collectionVariables.set('createdUserId', body.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Ravi",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "{{createdEmail}}",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": [],
+                  "disabled": true,
+                  "description": "Optional. Tick this row and choose a JPG/PNG/WEBP/GIF (max 5 MB)."
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/users",
+            "description": "Adds a user **without a password** (the \"Add User\" screen). The logged-in user is saved as `createdBy`.\n\n**Auth:** Bearer token\n\n**Body:** `multipart/form-data` (to send an image) or JSON (without an image).\n\n### Body fields\n| Field | Type | Required | Rules |\n| --- | --- | --- | --- |\n| name | string | Yes | Trimmed |\n| email | string | Yes | Unique, stored in lowercase |\n| image | file | No | JPG, PNG, WEBP or GIF, max 5 MB, uploaded to Cloudinary |\n\nA `password` field is ignored. The response has the new user in `data` and **no token**. This user cannot log in until a password is set with **Update User** (`PUT /api/users/:id` with `{ \"password\": \"...\" }`).\n\nFor sign-up with a password use **Register** instead.\n\n### Responses\n| Status | message |\n| --- | --- |\n| 201 | User created successfully |\n| 400 | Name and email are required |\n| 400 | Only JPG, PNG, WEBP or GIF images are allowed |\n| 400 | Image must be smaller than 5 MB |\n| 401 | Not authorized, token missing |\n| 409 | Email is already registered |\n| 502 | Image upload failed, please try again |"
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"User created successfully\",\n  \"data\": {\n    \"id\": \"665f1c2e8b3a4d0099999999\",\n    \"name\": \"Ravi\",\n    \"email\": \"ravi@example.com\",\n    \"role\": \"user\",\n    \"image\": \"https://res.cloudinary.com/demo/image/upload/v1733212345/node_first_project/users/abc123.jpg\",\n    \"createdBy\": \"665f1c2e8b3a4d0012345678\",\n    \"createdAt\": \"2026-12-03T05:30:00.000Z\"\n  }\n}"
+            },
+            {
+              "name": "400 Missing fields",
+              "status": "Bad Request",
+              "code": 400,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Name and email are required\"\n}"
+            },
+            {
+              "name": "401 No token",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Not authorized, token missing\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/profile",
+            "description": "Returns the user who owns the token.\n\n**Auth:** Bearer token\n\n### Responses\n| Status | message |\n| --- | --- |\n| 200 | Profile fetched |\n| 401 | Not authorized, token missing |\n| 401 | Not authorized, token invalid or expired |"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Profile fetched\",\n  \"data\": {\n    \"id\": \"665f1c2e8b3a4d0012345678\",\n    \"name\": \"Niraj\",\n    \"email\": \"niraj@example.com\",\n    \"role\": \"user\",\n    \"image\": null,\n    \"createdBy\": null,\n    \"createdAt\": \"2026-11-23T05:30:00.000Z\"\n  }\n}"
+            },
+            {
+              "name": "401 Token invalid",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Not authorized, token invalid or expired\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data.email).to.eql(pm.collectionVariables.get('email'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get All Users",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users",
+            "description": "Returns every user as an array, newest first. No pagination yet.\n\n**Auth:** Bearer token\n\n### Responses\n| Status | message |\n| --- | --- |\n| 200 | Users fetched |\n| 401 | Not authorized, token missing |\n| 401 | Not authorized, token invalid or expired |"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Users fetched\",\n  \"data\": [\n    {\n      \"id\": \"665f1c2e8b3a4d0012345678\",\n      \"name\": \"Niraj\",\n      \"email\": \"niraj@example.com\",\n      \"role\": \"user\",\n      \"image\": null,\n      \"createdBy\": null,\n      \"createdAt\": \"2026-11-23T05:30:00.000Z\"\n    }\n  ]\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get User By ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/{{userId}}",
+            "description": "Returns one user by id.\n\n**Auth:** Bearer token\n\n### Path params\n| Param | Description |\n| --- | --- |\n| id | MongoDB user id (uses `{{userId}}`) |\n\n### Responses\n| Status | message |\n| --- | --- |\n| 200 | User fetched |\n| 400 | Invalid ID format |\n| 404 | User not found |\n| 401 | Not authorized, token missing |\n| 401 | Not authorized, token invalid or expired |"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"User fetched\",\n  \"data\": {\n    \"id\": \"665f1c2e8b3a4d0012345678\",\n    \"name\": \"Niraj\",\n    \"email\": \"niraj@example.com\",\n    \"role\": \"user\",\n    \"image\": null,\n    \"createdBy\": null,\n    \"createdAt\": \"2026-11-23T05:30:00.000Z\"\n  }\n}"
+            },
+            {
+              "name": "404 Not found",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"User not found\"\n}"
+            },
+            {
+              "name": "400 Invalid ID",
+              "status": "Bad Request",
+              "code": 400,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Invalid ID format\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data.id).to.eql(pm.collectionVariables.get('userId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Niraj Kumar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/users/{{userId}}",
+            "description": "Updates a user. Send only the fields you want to change.\n\n**Auth:** Bearer token. A normal user can update only their own account; an **admin** can update any user.\n\n`role` cannot be changed here (it is ignored).\n\n### Body fields (all optional)\n| Field | Type | Rules |\n| --- | --- | --- |\n| name | string | Trimmed |\n| email | string | Must be unique |\n| password | string | Min 6 characters, re-hashed |\n\n### Responses\n| Status | message |\n| --- | --- |\n| 200 | User updated |\n| 403 | You can only modify your own account (not your id and you are not an admin) |\n| 404 | User not found |\n| 409 | Duplicate value already exists |\n| 401 | Not authorized, token missing |\n| 401 | Not authorized, token invalid or expired |"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"User updated\",\n  \"data\": {\n    \"id\": \"665f1c2e8b3a4d0012345678\",\n    \"name\": \"Niraj Kumar\",\n    \"email\": \"niraj@example.com\",\n    \"role\": \"user\",\n    \"image\": null,\n    \"createdBy\": null,\n    \"createdAt\": \"2026-11-23T05:30:00.000Z\"\n  }\n}"
+            },
+            {
+              "name": "403 Not your account",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"You can only modify your own account\"\n}"
+            },
+            {
+              "name": "409 Email taken",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Duplicate value already exists\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data.name).to.eql('Niraj Kumar');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete Created User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/users/{{createdUserId}}",
+            "description": "Removes the user made by **Create User** (and its Cloudinary image), so a collection run leaves no test data behind.\n\n**Auth:** Bearer token"
+          },
+          "response": []
+        },
+        {
+          "name": "Delete User",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/users/{{userId}}",
+            "description": "Deletes a user. No body.\n\n**Auth:** Bearer token. A normal user can delete only their own account; an **admin** can delete any user.\n\nRun this last: after it, the token belongs to a deleted user.\n\n### Responses\n| Status | message |\n| --- | --- |\n| 200 | User deleted |\n| 403 | You can only modify your own account (not your id and you are not an admin) |\n| 404 | User not found |\n| 401 | Not authorized, token missing |\n| 401 | Not authorized, token invalid or expired |"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"User deleted\",\n  \"data\": null\n}"
+            },
+            {
+              "name": "403 Not your account",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"You can only modify your own account\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('Response checks', () => {",
+                  "  pm.expect(body.data).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

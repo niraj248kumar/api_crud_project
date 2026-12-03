@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(flutter --version)",
+      "PowerShell(flutter pub add http shared_preferences)"
+    ]
+  }
+}
